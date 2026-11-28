@@ -869,6 +869,8 @@ footer { color: var(--muted); font-size: 0.8rem; }
 .rpt-it .q { flex: none; color: var(--muted); }
 .rpt-it .v { flex: none; min-width: 62px; text-align: right; font-weight: 700; }
 .rpt-r.misc .k, .rpt-it.misc .k { font-style: italic; }
+.rpt-it.misc-sub { padding-left: 14px; font-size: 0.86rem; }
+.rpt-it.misc-sub .k { font-style: normal; color: var(--muted); }
 .rpt-note { margin: 10px 0 0; font-size: 0.74rem; line-height: 1.35; color: var(--muted); }
 .rpt-btns { margin-top: 8px; }
 @media print {
@@ -1204,7 +1206,7 @@ body.stock-on #panel-a { display: none; }
       </div>
       <div class="statrow">
         <span class="sheetstat" id="sheet-stat" role="status">Spreadsheet: not connected</span>
-        <span class="ver"><span id="app-ver">Version 5.0.14Stock</span></span>
+        <span class="ver"><span id="app-ver">Version 5.0.15Stock</span></span>
       </div>
     </div>
   </section>
@@ -14509,7 +14511,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     });
     /* Items: catalog items are grouped by name (colors together); anything typed in goes to Miscellaneous.
        Any gap between the item lines and the receipt totals is folded into Miscellaneous so the lists always add up to net sales. */
-    var byItem = {}, byCat = {}, itemSum = 0, miscQ = 0;
+    var byItem = {}, byCat = {}, itemSum = 0, miscQ = 0, miscBy = {};
     (j.items || []).forEach(function (x) {
       if (!ok[x.r]) return;
       itemSum += x.a;
@@ -14517,11 +14519,17 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       if (c) {
         var nm = bname(c), e = byItem[nm] || (byItem[nm] = { q: 0, d: 0 });
         e.q++; e.d += x.a; byCat[c.cat] = (byCat[c.cat] || 0) + x.a;
-      } else { miscQ++; byCat.Miscellaneous = (byCat.Miscellaneous || 0) + x.a; }
+      } else {
+        miscQ++; byCat.Miscellaneous = (byCat.Miscellaneous || 0) + x.a;
+        var mk = String(x.n || "(no name)").replace(/\s+/g, " ").trim().toLowerCase(), me = miscBy[mk] || (miscBy[mk] = { n: String(x.n || "(no name)").replace(/\s+/g, " ").trim(), q: 0, d: 0 });
+        me.q++; me.d += x.a;
+      }
     });
     var gap = net - itemSum;
     if (Math.abs(gap) > 0.005) byCat.Miscellaneous = (byCat.Miscellaneous || 0) + gap;
     var miscD = byCat.Miscellaneous || 0;
+    var miscList = Object.keys(miscBy).map(function (k) { return miscBy[k]; }).sort(function (x, y) { return y.d - x.d; });
+    if (Math.abs(gap) > 0.005) miscList.push({ n: "Other (not itemized)", q: 0, d: gap });
     function rows(map, fmt, kind) {
       var keys = Object.keys(map), max = 0;
       keys.forEach(function (k) { if (map[k] > max) max = map[k]; });
@@ -14534,10 +14542,11 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var top = Object.keys(byItem).sort(function (x, y) { return byItem[y].d - byItem[x].d; }).slice(0, 10);
     var itemRows = top.map(function (k) {
       return '<div class="rpt-it"><span class="k">' + rptEsc(k) + '</span><span class="q">x' + byItem[k].q + '</span><span class="v">' + rptMoney0(byItem[k].d) + "</span></div>";
-    }).join("") + '<div class="rpt-it misc"><span class="k">Miscellaneous (typed in)</span><span class="q">x' + miscQ + '</span><span class="v">' + rptMoney0(miscD) + "</span></div>";
+    }).join("") + '<div class="rpt-it misc"><span class="k">Miscellaneous (typed in)</span><span class="q">x' + miscQ + '</span><span class="v">' + rptMoney0(miscD) + "</span></div>" +
+      miscList.map(function (e) { return '<div class="rpt-it misc-sub"><span class="k">' + rptEsc(e.n) + '</span><span class="q">' + (e.q ? "x" + e.q : "") + '</span><span class="v">' + rptMoney(e.d) + "</span></div>"; }).join("");
     var dayLab = {}; Object.keys(byDay).forEach(function (k) { dayLab[new Date(k + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })] = byDay[k]; });
     rptModel = { a: a, b: b, n: rs.length, net: net, disc: disc, tax: tax, tot: tot, byDay: byDay, byLoc: byLoc, byPay: byPay, byCat: byCat,
-      top: top.map(function (k) { return [k, byItem[k].q, byItem[k].d]; }), miscQ: miscQ, miscD: miscD };
+      top: top.map(function (k) { return [k, byItem[k].q, byItem[k].d]; }), miscQ: miscQ, miscD: miscD, miscList: miscList };
     var label = a.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + " to " + b.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     var avg = rs.length ? net / rs.length : 0;
     $("rpt-body").innerHTML = rs.length
@@ -14549,7 +14558,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         '<h4 class="rpt-h">By category</h4>' + rows(byCat, rptMoney0) +
         '<h4 class="rpt-h">Top items</h4>' + itemRows +
         '<h4 class="rpt-h">Collected</h4><div class="rpt-g two"><div><small>Sales tax</small><b>' + rptMoney(tax) + '</b></div><div><small>Total collected</small><b>' + rptMoney(tot) + '</b></div></div>' +
-        '<p class="rpt-note">Total collected includes tax, card surcharges and shipping. Items typed in by hand are grouped as Miscellaneous.</p>'
+        '<p class="rpt-note">Total collected includes tax, card surcharges and shipping. Items typed in by hand are grouped as Miscellaneous and listed under it.</p>'
       : '<p class="mhint">No sales between ' + rptEsc(label) + ".</p>";
     if (!rs.length) rptModel = null;
     $("rpt-btns").hidden = !rs.length;
@@ -14626,10 +14635,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         m.top.concat([["Miscellaneous (typed in)", m.miscQ, m.miscD]]).forEach(function (t) {
           need(18); y -= 15; text(t[0], M, 10); right("x" + t[1], W - M - 80, 10, reg); right(rptMoney(t[2]), W - M, 10, bold);
         });
+        (m.miscList || []).forEach(function (e) {
+          need(16); y -= 13; text(e.n.length > 60 ? e.n.slice(0, 57) + "..." : e.n, M + 14, 9, reg, MUTE); if (e.q) right("x" + e.q, W - M - 80, 9, reg); right(rptMoney(e.d), W - M, 9, reg);
+        });
         need(70); y -= 26; text("COLLECTED", M, 8.5, bold, MUTE); y -= 18;
         text("Sales tax", M, 10); right(rptMoney(m.tax), W - M, 10, bold); y -= 15;
         text("Total collected (tax, card surcharges and shipping included)", M, 10); right(rptMoney(m.tot), W - M, 10, bold);
-        y -= 28; text("Items typed in by hand are grouped as Miscellaneous.  Made " + new Date().toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }), M, 8, reg, MUTE);
+        y -= 28; text("Items typed in by hand are grouped as Miscellaneous and listed under it.  Made " + new Date().toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }), M, 8, reg, MUTE);
         return doc.save();
       });
     });
