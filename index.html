@@ -1142,6 +1142,22 @@ body.stock-on #panel-a { display: none; }
         <label for="n-phone">Phone</label>
         <div class="input"><input id="n-phone" type="tel" inputmode="tel" autocomplete="off" maxlength="30" placeholder="559-555-1234"></div>
       </div>
+      <div class="drow">
+        <label for="n-addr">Address</label>
+        <div class="input"><input id="n-addr" type="text" autocomplete="off" autocapitalize="words" maxlength="80" placeholder="Street address"></div>
+      </div>
+      <div class="drow">
+        <label for="n-city">City</label>
+        <div class="input"><input id="n-city" type="text" autocomplete="off" autocapitalize="words" maxlength="40" placeholder="City"></div>
+      </div>
+      <div class="drow">
+        <label for="n-state">State</label>
+        <div class="input"><input id="n-state" type="text" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="CA"></div>
+      </div>
+      <div class="drow">
+        <label for="n-zip">ZIP</label>
+        <div class="input"><input id="n-zip" type="text" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="93721"></div>
+      </div>
       <div class="drow descrow">
         <label for="n-desc">Description</label>
         <div class="input"><textarea id="n-desc" rows="2" autocomplete="off" autocapitalize="sentences" maxlength="200" placeholder="Anything to remember about this sale"></textarea></div>
@@ -1188,7 +1204,7 @@ body.stock-on #panel-a { display: none; }
       </div>
       <div class="statrow">
         <span class="sheetstat" id="sheet-stat" role="status">Spreadsheet: not connected</span>
-        <span class="ver"><span id="app-ver">Version 5.0.12Stock</span></span>
+        <span class="ver"><span id="app-ver">Version 5.0.13Stock</span></span>
       </div>
     </div>
   </section>
@@ -12113,17 +12129,17 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 
   /* Clears the sale (items, payment). Location, tax and discount stay. Returns what was cleared, for Undo. */
   function customer() {
-    return { name: $("n-name").value.trim(), email: $("n-email").value.trim(), phone: $("n-phone").value.trim(), note: $("n-desc").value.replace(/\s+/g, " ").trim(), marketing: $("n-offers").checked };
+    return { name: $("n-name").value.trim(), email: $("n-email").value.trim(), phone: $("n-phone").value.trim(), addr: $("n-addr").value.trim(), city: $("n-city").value.trim(), st: $("n-state").value.trim(), zip: $("n-zip").value.trim(), note: $("n-desc").value.replace(/\s+/g, " ").trim(), marketing: $("n-offers").checked };
   }
   function growDesc() { var t = $("n-desc"); t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
   $("n-desc").addEventListener("input", growDesc);
   $("notes").addEventListener("toggle", growDesc);
   function syncNotesHint() {
     var c = customer(), h = $("notes-hint");
-    h.textContent = c.name || c.email || c.phone || c.note || "Optional";
-    if ((c.name || c.email || c.phone || c.note) && c.marketing) h.textContent += " \u00b7 offers OK";
+    h.textContent = c.name || c.email || c.phone || c.addr || c.note || "Optional";
+    if ((c.name || c.email || c.phone || c.addr || c.note) && c.marketing) h.textContent += " \u00b7 offers OK";
   }
-  ["n-name", "n-email", "n-phone", "n-desc"].forEach(function (id) { $(id).addEventListener("input", syncNotesHint); });
+  ["n-name", "n-email", "n-phone", "n-addr", "n-city", "n-state", "n-zip", "n-desc"].forEach(function (id) { $(id).addEventListener("input", syncNotesHint); });
   $("n-offers").addEventListener("change", syncNotesHint);
   function fmtPhone(v) {
     if (/^\s*\+/.test(v)) return v;
@@ -12140,6 +12156,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   });
   function setCustomer(c) {
     $("n-name").value = c.name || ""; $("n-email").value = c.email || ""; $("n-phone").value = c.phone || ""; $("n-desc").value = c.note || "";
+    $("n-addr").value = c.addr || ""; $("n-city").value = c.city || ""; $("n-state").value = c.st || ""; $("n-zip").value = c.zip || "";
     $("n-offers").checked = !!c.marketing;
     growDesc();
     syncNotesHint();
@@ -14585,6 +14602,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             need(70); y -= 10; para(head, M, 11, bold, INK, 0);
             var contact = [r.ph, r.em].filter(Boolean).join("   |   ");
             if (contact) para(contact, M, 10, reg, MUTE, 0);
+            var addrLine = [r.ad, [r.ci, [r.stt, r.zp].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean).join(", ");
+            if (addrLine) para(addrLine, M, 10, reg, MUTE, 0);
             var sale = [r.pay, rptMoney(r.total), r.it, r.sp ? "sold by " + r.sp : ""].filter(Boolean).join(", ");
             para(sale, M, 10, reg, MUTE, 2);
             para("Note: " + r.d, M, 10.5, reg, INK, 4);
@@ -14768,7 +14787,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
   function draftHasData(d) {
     var c = d.cust || {};
-    return d.rows.some(function (x) { return (x.n || "").trim() || (x.p || "").trim(); }) || (d.ship || "").trim() || (d.cash || "").trim() || c.name || c.email || c.phone || c.note;
+    return d.rows.some(function (x) { return (x.n || "").trim() || (x.p || "").trim(); }) || (d.ship || "").trim() || (d.cash || "").trim() || c.name || c.email || c.phone || c.addr || c.city || c.zip || c.note;
   }
   function saveDraft() {
     if (!draftReady) return;
