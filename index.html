@@ -1268,6 +1268,24 @@ body.stock-on #panel-a { display: none; }
         <label for="cl-person">Salesperson</label>
         <select id="cl-person" class="taxsel" aria-label="Salesperson"></select>
       </div>
+      <div class="taxbtns"><button class="linkbtn" type="button" id="sp-rm" hidden>Remove this salesperson</button></div>
+      <div id="sp-add" class="taxadd" hidden>
+        <div class="mfield">
+          <label for="sp-new-name">Name</label>
+          <div class="input"><input id="sp-new-name" type="text" autocomplete="off" autocapitalize="words" maxlength="30" placeholder="Exactly as in Clover"></div>
+        </div>
+        <div class="mfield">
+          <label for="sp-new-store">Store</label>
+          <select id="sp-new-store" class="taxsel" aria-label="Store for this salesperson">
+            <option value="">Don't switch the store</option>
+            <option value="retail">She's Golden Retail</option>
+            <option value="golden">She's Golden</option>
+          </select>
+        </div>
+        <div class="taxbtns"><button class="linkbtn" type="button" id="sp-cancel">Cancel</button><button class="linkbtn" type="button" id="sp-save">Save salesperson</button></div>
+        <p class="note warn" id="sp-msg" hidden></p>
+      </div>
+      <p class="note warn" id="sp-sync"></p>
       <div class="mfield">
         <label for="cl-store">Send orders to</label>
         <select id="cl-store" class="taxsel" aria-label="Clover store">
@@ -13909,7 +13927,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     { name: "Suzi Barry", store: "golden" },
     { name: "Deborah Hanock", store: "retail" }
   ];
-  function personFor(name) { var n = String(name || "").trim().toLowerCase(), i; for (i = 0; i < PEOPLE.length; i++) if (PEOPLE[i].name.toLowerCase() === n) return PEOPLE[i]; return null; }
+  var peopleList = PEOPLE.slice();   /* replaced by the shared Salespeople tab once the phone has synced */
+  function personFor(name) { var n = String(name || "").replace(/\s+/g, " ").trim().toLowerCase(), i; for (i = 0; i < peopleList.length; i++) if (peopleList[i].name.toLowerCase() === n) return peopleList[i]; return null; }
   function cloverEnabled() { return lsGet(CLOVER_ON_KEY) === "1" && !!getCfg(); }
   function cloverEligible() { var t = payType(); return t === "credit" || t === "debit"; }
   function cloverPayload() {
@@ -13991,55 +14010,109 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   $("cl-store").value = cloverStore();
   $("cl-store").addEventListener("change", function () { lsSet(CLOVER_STORE_KEY, $("cl-store").value); calcA(); });
   (function () {
-    /* Salesperson dropdown (5.0.14): the built-in names, names added with "+ Add name" on this phone, then "+ Add name". */
-    var sel = $("cl-person"), CUSTOM_KEY = "clover-people";
-    function getCustom() { try { var a = JSON.parse(lsGet(CUSTOM_KEY) || "[]"); return Array.isArray(a) ? a.filter(function (x) { return typeof x === "string" && x; }) : []; } catch (e) { return []; } }
-    function setCustom(a) { lsSet(CUSTOM_KEY, JSON.stringify(a)); }
+    /* Salespeople are shared by every phone through the sheet's "Salespeople" tab (5.0.14). This phone keeps a copy, so it works offline. */
+    var sel = $("cl-person"), SP_KEY = "sg-people", SP_OPS_KEY = "sg-people-ops", syncing = false, lastVal = "";
     function cleanName(v) { return String(v || "").replace(/\s+/g, " ").trim().slice(0, 30); }
-    function hasName(list, n) { var i; for (i = 0; i < list.length; i++) if (String(list[i]).toLowerCase() === n.toLowerCase()) return String(list[i]); return ""; }
-    function build(selectName) {
-      var custom = getCustom(), h = '<option value="">Choose...</option>', i;
-      for (i = 0; i < PEOPLE.length; i++) h += '<option value="p' + i + '">' + PEOPLE[i].name + '</option>';
-      for (i = 0; i < custom.length; i++) h += '<option value="c' + i + '">' + custom[i].replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</option>';
+    function cleanPeople(a) {
+      var out = [], seen = {};
+      (Array.isArray(a) ? a : []).forEach(function (x) {
+        var n = cleanName(x && x.name); if (!n || seen[n.toLowerCase()]) return;
+        seen[n.toLowerCase()] = 1; out.push({ name: n, store: x.store === "golden" || x.store === "retail" ? x.store : "" });
+      });
+      return out;
+    }
+    function readOps() { try { var a = JSON.parse(lsGet(SP_OPS_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+    function writeOps(a) { lsSet(SP_OPS_KEY, JSON.stringify(a)); }
+    function saveList() { lsSet(SP_KEY, JSON.stringify(peopleList)); }
+    function note(t) { $("sp-sync").textContent = t; }
+    function savedName() { return cleanName(lsGet(CLOVER_NAME_KEY)); }
+    function idxOf(name) { var n = cleanName(name).toLowerCase(), i; for (i = 0; i < peopleList.length; i++) if (peopleList[i].name.toLowerCase() === n) return i; return -1; }
+    function esc(x) { return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+    function render() {
+      var h = '<option value="">Choose...</option>', i;
+      for (i = 0; i < peopleList.length; i++) h += '<option value="' + i + '">' + esc(peopleList[i].name) + '</option>';
       h += '<option value="add">+ Add name</option>';
       sel.innerHTML = h;
-      var want = selectName == null ? (lsGet(CLOVER_NAME_KEY) || "").trim() : selectName, per = personFor(want), cn = hasName(custom, want);
-      sel.value = per ? "p" + PEOPLE.indexOf(per) : (cn ? "c" + custom.indexOf(cn) : "");
+      var k = idxOf(savedName());
+      sel.value = k >= 0 ? String(k) : "";
+      lastVal = sel.value;
+      $("sp-rm").hidden = k < 0;
     }
-    /* a name already saved on this phone (typed in an older version) becomes a list entry */
+    function applyPerson(pp) {
+      lsSet(CLOVER_NAME_KEY, pp.name);
+      if (pp.store) { lsSet(CLOVER_STORE_KEY, pp.store); $("cl-store").value = pp.store; try { calcA(); } catch (e) {} }
+      updateCtx();
+    }
+    function sync() {
+      var cfg = getCfg();
+      if (!cfg || syncing) return;
+      if (!navigator.onLine) { if (readOps().length) note("Waiting to share salesperson changes (offline)."); return; }
+      syncing = true;
+      (function next() {
+        var ops = readOps();
+        if (ops.length) {
+          var op = ops[0];
+          taxPost(op.op === "add" ? { spAdd: { name: op.name, store: op.store || "" } } : { spRemove: { name: op.name } }).then(function () {
+            writeOps(readOps().slice(1)); next();
+          }, function () { syncing = false; note("Couldn't share a salesperson change yet. It will retry. (Is the newest Code.gs installed?)"); });
+          return;
+        }
+        fetch(cfg.url + (cfg.url.indexOf("?") === -1 ? "?" : "&") + "action=salespeople&key=" + encodeURIComponent(cfg.key), { redirect: "follow", cache: "no-store" })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (j && j.ok && Array.isArray(j.people)) {
+              var list = cleanPeople(j.people), cur = savedName();
+              if (cur && !list.some(function (x) { return x.name.toLowerCase() === cur.toLowerCase(); })) list.push({ name: cur, store: "" });
+              peopleList = list; saveList(); render(); note("");
+            }
+          })
+          .catch(function () {})
+          .then(function () { syncing = false; });
+      })();
+    }
+    /* start from this phone's saved copy, or the two built-in names the first time */
+    try { var saved = cleanPeople(JSON.parse(lsGet(SP_KEY) || "[]")); if (saved.length) peopleList = saved; } catch (e) {}
+    /* a name typed on this phone in an older version joins the shared list */
     (function () {
-      var saved = cleanName(lsGet(CLOVER_NAME_KEY));
-      if (saved && !personFor(saved) && !hasName(getCustom(), saved)) { var c = getCustom(); c.push(saved); setCustom(c); }
+      var cur = savedName();
+      if (cur && idxOf(cur) < 0) { peopleList.push({ name: cur, store: "" }); saveList(); var o = readOps(); o.push({ op: "add", name: cur, store: "" }); writeOps(o); }
     })();
-    build();
-    var lastVal = sel.value;
+    render();
     sel.addEventListener("change", function () {
       var v = sel.value;
-      if (v === "add") {
-        var typed = "";
-        try { typed = window.prompt("Add a salesperson.\nType the name exactly as it is in Clover.", "") || ""; } catch (e) {}
-        var n = cleanName(typed);
-        if (!n) { sel.value = lastVal; return; }
-        var pe = personFor(n);
-        if (pe) { build(pe.name); v = sel.value; }
-        else {
-          var custom = getCustom(), ex = hasName(custom, n);
-          if (!ex) { custom.push(n); setCustom(custom); ex = n; }
-          build(ex); v = sel.value;
-        }
-      }
+      if (v === "add") { sel.value = lastVal; $("sp-add").hidden = false; $("sp-msg").hidden = true; $("sp-new-name").value = ""; $("sp-new-store").value = ""; $("sp-new-name").focus(); return; }
+      $("sp-add").hidden = true;
       lastVal = v;
-      if (v === "") { lsSet(CLOVER_NAME_KEY, ""); updateCtx(); return; }
-      if (v.charAt(0) === "p") {
-        var pp = PEOPLE[Number(v.slice(1))];
-        lsSet(CLOVER_NAME_KEY, pp.name);
-        lsSet(CLOVER_STORE_KEY, pp.store); $("cl-store").value = pp.store;
-        try { calcA(); } catch (e) {}
-      } else {
-        lsSet(CLOVER_NAME_KEY, getCustom()[Number(v.slice(1))] || "");
-      }
-      updateCtx();
+      if (v === "") { lsSet(CLOVER_NAME_KEY, ""); render(); updateCtx(); return; }
+      applyPerson(peopleList[Number(v)]);
+      render();
     });
+    $("sp-cancel").addEventListener("click", function () { $("sp-add").hidden = true; });
+    $("sp-save").addEventListener("click", function () {
+      var name = cleanName($("sp-new-name").value), st = $("sp-new-store").value, msg = $("sp-msg");
+      if (!name) { msg.textContent = "Type the name as it is in Clover."; msg.hidden = false; return; }
+      var k = idxOf(name), pp;
+      if (k >= 0) { pp = peopleList[k]; if (st) pp.store = st; }
+      else { pp = { name: name, store: st }; peopleList.push(pp); }
+      saveList();
+      var ops = readOps(); ops.push({ op: "add", name: pp.name, store: pp.store || "" }); writeOps(ops);
+      $("sp-add").hidden = true;
+      applyPerson(pp);
+      render();
+      sync();
+    });
+    $("sp-rm").addEventListener("click", function () {
+      var k = idxOf(savedName());
+      if (k < 0) return;
+      if (!confirm("Remove " + peopleList[k].name + " from the list on every phone? Past sales keep their name.")) return;
+      var ops = readOps(); ops.push({ op: "remove", name: peopleList[k].name }); writeOps(ops);
+      peopleList.splice(k, 1); saveList();
+      lsSet(CLOVER_NAME_KEY, "");
+      render(); updateCtx(); sync();
+    });
+    $("menu-btn").addEventListener("click", sync);
+    window.addEventListener("online", sync);
+    sync();
   })();
   $("cl-on").addEventListener("change", function () { lsSet(CLOVER_ON_KEY, $("cl-on").checked ? "1" : "0"); calcA(); });
 
