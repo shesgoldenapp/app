@@ -1204,7 +1204,7 @@ body.stock-on #panel-a { display: none; }
       </div>
       <div class="statrow">
         <span class="sheetstat" id="sheet-stat" role="status">Spreadsheet: not connected</span>
-        <span class="ver"><span id="app-ver">Version 5.0.13Stock</span></span>
+        <span class="ver"><span id="app-ver">Version 5.0.14Stock</span></span>
       </div>
     </div>
   </section>
@@ -1267,10 +1267,6 @@ body.stock-on #panel-a { display: none; }
       <div class="mfield">
         <label for="cl-person">Salesperson</label>
         <select id="cl-person" class="taxsel" aria-label="Salesperson"></select>
-      </div>
-      <div class="mfield" id="cl-name-wrap" hidden>
-        <label for="cl-name">Name</label>
-        <div class="input"><input id="cl-name" type="text" autocomplete="off" maxlength="30" placeholder="Name as in Clover"></div>
       </div>
       <div class="mfield">
         <label for="cl-store">Send orders to</label>
@@ -13991,28 +13987,57 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     });
   });
   function cloverFeeNote() { return payType() === "credit" ? (appAddsFee() ? " (the " + pctText(CARD_FEE_PCT) + " card fee is already in this total)" : " (Clover adds the " + pctText(CARD_FEE_PCT) + " card fee)") : ""; }
-  $("cl-name").value = lsGet(CLOVER_NAME_KEY) || "";
   $("cl-on").checked = lsGet(CLOVER_ON_KEY) === "1";
   $("cl-store").value = cloverStore();
   $("cl-store").addEventListener("change", function () { lsSet(CLOVER_STORE_KEY, $("cl-store").value); calcA(); });
-  $("cl-name").addEventListener("input", function () { lsSet(CLOVER_NAME_KEY, $("cl-name").value.trim()); updateCtx(); });
   (function () {
-    var sel = $("cl-person"), wrap = $("cl-name-wrap"), h = '<option value="">Choose...</option>', i;
-    for (i = 0; i < PEOPLE.length; i++) h += '<option value="' + i + '">' + PEOPLE[i].name + '</option>';
-    h += '<option value="other">Other...</option>';
-    sel.innerHTML = h;
-    var saved = (lsGet(CLOVER_NAME_KEY) || "").trim(), per = personFor(saved);
-    if (per) sel.value = String(PEOPLE.indexOf(per));
-    else if (saved) { sel.value = "other"; wrap.hidden = false; }
+    /* Salesperson dropdown (5.0.14): the built-in names, names added with "+ Add name" on this phone, then "+ Add name". */
+    var sel = $("cl-person"), CUSTOM_KEY = "clover-people";
+    function getCustom() { try { var a = JSON.parse(lsGet(CUSTOM_KEY) || "[]"); return Array.isArray(a) ? a.filter(function (x) { return typeof x === "string" && x; }) : []; } catch (e) { return []; } }
+    function setCustom(a) { lsSet(CUSTOM_KEY, JSON.stringify(a)); }
+    function cleanName(v) { return String(v || "").replace(/\s+/g, " ").trim().slice(0, 30); }
+    function hasName(list, n) { var i; for (i = 0; i < list.length; i++) if (String(list[i]).toLowerCase() === n.toLowerCase()) return String(list[i]); return ""; }
+    function build(selectName) {
+      var custom = getCustom(), h = '<option value="">Choose...</option>', i;
+      for (i = 0; i < PEOPLE.length; i++) h += '<option value="p' + i + '">' + PEOPLE[i].name + '</option>';
+      for (i = 0; i < custom.length; i++) h += '<option value="c' + i + '">' + custom[i].replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</option>';
+      h += '<option value="add">+ Add name</option>';
+      sel.innerHTML = h;
+      var want = selectName == null ? (lsGet(CLOVER_NAME_KEY) || "").trim() : selectName, per = personFor(want), cn = hasName(custom, want);
+      sel.value = per ? "p" + PEOPLE.indexOf(per) : (cn ? "c" + custom.indexOf(cn) : "");
+    }
+    /* a name already saved on this phone (typed in an older version) becomes a list entry */
+    (function () {
+      var saved = cleanName(lsGet(CLOVER_NAME_KEY));
+      if (saved && !personFor(saved) && !hasName(getCustom(), saved)) { var c = getCustom(); c.push(saved); setCustom(c); }
+    })();
+    build();
+    var lastVal = sel.value;
     sel.addEventListener("change", function () {
       var v = sel.value;
-      if (v === "other") { wrap.hidden = false; try { $("cl-name").focus(); } catch (e) {} return; }
-      wrap.hidden = true;
-      if (v === "") { $("cl-name").value = ""; lsSet(CLOVER_NAME_KEY, ""); updateCtx(); return; }
-      var pp = PEOPLE[Number(v)];
-      $("cl-name").value = pp.name; lsSet(CLOVER_NAME_KEY, pp.name);
-      lsSet(CLOVER_STORE_KEY, pp.store); $("cl-store").value = pp.store;
-      try { calcA(); } catch (e) {}
+      if (v === "add") {
+        var typed = "";
+        try { typed = window.prompt("Add a salesperson.\nType the name exactly as it is in Clover.", "") || ""; } catch (e) {}
+        var n = cleanName(typed);
+        if (!n) { sel.value = lastVal; return; }
+        var pe = personFor(n);
+        if (pe) { build(pe.name); v = sel.value; }
+        else {
+          var custom = getCustom(), ex = hasName(custom, n);
+          if (!ex) { custom.push(n); setCustom(custom); ex = n; }
+          build(ex); v = sel.value;
+        }
+      }
+      lastVal = v;
+      if (v === "") { lsSet(CLOVER_NAME_KEY, ""); updateCtx(); return; }
+      if (v.charAt(0) === "p") {
+        var pp = PEOPLE[Number(v.slice(1))];
+        lsSet(CLOVER_NAME_KEY, pp.name);
+        lsSet(CLOVER_STORE_KEY, pp.store); $("cl-store").value = pp.store;
+        try { calcA(); } catch (e) {}
+      } else {
+        lsSet(CLOVER_NAME_KEY, getCustom()[Number(v.slice(1))] || "");
+      }
       updateCtx();
     });
   })();
