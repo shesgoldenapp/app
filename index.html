@@ -1188,7 +1188,7 @@ body.stock-on #panel-a { display: none; }
       </div>
       <div class="statrow">
         <span class="sheetstat" id="sheet-stat" role="status">Spreadsheet: not connected</span>
-        <span class="ver"><span id="app-ver">Version 5.0.10Stock</span></span>
+        <span class="ver"><span id="app-ver">Version 5.0.11Stock</span></span>
       </div>
     </div>
   </section>
@@ -11954,21 +11954,27 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var sp = ""; try { sp = (localStorage.getItem("clover-name") || "").trim(); } catch (e) {}
     $("ctx-sp").textContent = sp; $("ctx-sp").hidden = !sp; $("ctx-sep").hidden = !sp;
     $("ctx-line").className = "ctxline" + (loc ? "" : " warn");
-    lockSave(!!loc, !!payType());
+    lockSave(!!loc, !!payType(), hasItems());
+  }
+  /* true when at least one item has a price typed in (same test the receipt builder uses) */
+  function hasItems() {
+    var list = rows(), r;
+    for (r = 0; r < list.length; r++) { if (!isNaN(num(list[r].querySelector(".price").value))) return true; }
+    return false;
   }
   /* No location, no saving: the buttons stay locked until one is chosen */
-  function lockSave(hasLoc, hasPay) {
-    var ok = hasLoc && hasPay;
+  function lockSave(hasLoc, hasPay, hasItem) {
+    var ok = hasLoc && hasPay && hasItem;
     ["save-sale", "save-receipt", "send-clover"].forEach(function (id) {
       var b = $(id); if (!b) return;
       b.classList.toggle("locked", !ok);
       b.setAttribute("aria-disabled", ok ? "false" : "true");
     });
-    $("loc-lock").textContent = !hasLoc ? "Choose a location in settings to save this sale." : "Choose a payment type to save this sale.";
+    $("loc-lock").textContent = !hasLoc ? "Choose a location in settings to save this sale." : (!hasItem ? "Enter at least one price to save this sale." : "Choose a payment type to save this sale.");
     $("loc-lock").hidden = ok;
   }
   /* A sale needs a location AND a payment type before it can be saved or sent (5.0.10) */
-  function needLoc() { return !$("a-loc").value.trim() || !payType(); }
+  function needLoc() { return !$("a-loc").value.trim() || !payType() || !hasItems(); }
   var saleId = null, cloverSent = null;   /* one id per sale; the Clover order made for this sale, if any */
   function calcA() {
     try { syncPayButtons(); } catch (e) {}
