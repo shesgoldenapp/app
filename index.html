@@ -1188,7 +1188,7 @@ body.stock-on #panel-a { display: none; }
       </div>
       <div class="statrow">
         <span class="sheetstat" id="sheet-stat" role="status">Spreadsheet: not connected</span>
-        <span class="ver"><span id="app-ver">Version 5.0.11Stock</span></span>
+        <span class="ver"><span id="app-ver">Version 5.0.12Stock</span></span>
       </div>
     </div>
   </section>
@@ -11910,6 +11910,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         row.removeAttribute("data-id");
         row.removeAttribute("data-sample");
         row.querySelector(".after").textContent = "";
+        $("a-pay").value = "";   /* no items left: the payment type clears too (5.0.12) */
         calcA();
         return;
       }
@@ -11917,6 +11918,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       var idx = list.indexOf(row);
       itemsEl.removeChild(row);
       syncRemoveButtons();
+      if (!hasItems()) $("a-pay").value = "";   /* that was the last priced item: the payment type clears too (5.0.12) */
       calcA();
       /* Don't move the cursor into another item box */
       try { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); } catch (e) {}
