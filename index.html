@@ -1206,7 +1206,7 @@ body.stock-on #panel-a { display: none; }
       </div>
       <div class="statrow">
         <span class="sheetstat" id="sheet-stat" role="status">Spreadsheet: not connected</span>
-        <span class="ver"><span id="app-ver">Version 5.0.16Stock</span></span>
+        <span class="ver"><span id="app-ver">Version 5.0.15Stock</span></span>
       </div>
     </div>
   </section>
@@ -13964,20 +13964,6 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     b.className = "savebtn cloverbtn" + (same ? " sent" : "");
     b.textContent = same ? "Sent to Clover ✓ (order " + cloverSent.shortId + ")" : (cloverSent ? "Cart changed. Send again" : "Send to Clover \u00b7 " + cloverStoreName());
   }
-  /* Send the order. If no readable reply comes back, wait a moment and send the same request once more. The script
-     recognises the receipt ID, so a second try hands back the first order instead of making another (5.0.16). */
-  function cloverPost(url, body) {
-    function once() {
-      return fetch(url, { method: "POST", body: body, redirect: "follow" }).then(function (res) {
-        return res.text().then(function (t) {
-          try { return JSON.parse(t); } catch (e) { var er = new Error("unreadable"); er.reason = "reply not readable: " + String(t).replace(/\s+/g, " ").slice(0, 60); throw er; }
-        });
-      }, function () { var er = new Error("no response"); er.reason = "no response"; throw er; });
-    }
-    return once().catch(function () {
-      return new Promise(function (r) { setTimeout(r, 2500); }).then(once);
-    });
-  }
   $("send-clover").addEventListener("click", function () {
     if (needLoc()) { updateCtx(); return; }
     var msg = $("save-msg"), btn = this;
@@ -13989,7 +13975,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var rcNow = collectReceipt(), cashNow = cashInfo(), feeNote = cloverFeeNote();
     btn.disabled = true; btn.textContent = "Sending to Clover...";
     var body = JSON.stringify({ key: cfg.key, clover: p });
-    cloverPost(cfg.url, body).then(function (j) {
+    fetch(cfg.url, { method: "POST", body: body, redirect: "follow" }).then(function (res) {
+      return res.json();
+    }).then(function (j) {
       btn.disabled = false;
       if (j && j.ok) {
         cloverSent = { sig: sig, orderId: j.orderId, shortId: j.shortId || "", store: p.store };
@@ -14012,10 +14000,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         msg.textContent = "Not sent to Clover" + (j && j.error ? " (" + j.error + ")" : "") + ". Nothing was created. Enter the sale on the device as usual.";
       }
       syncCloverBtn();
-    }, function (why) {
+    }, function () {
       btn.disabled = false;
       msg.className = "note warn";
-      msg.textContent = "Couldn't reach Clover. Check your signal. Nothing was created. Enter the sale on the device as usual." + (why && why.reason ? " [" + why.reason + "]" : "");
+      msg.textContent = "Couldn't reach Clover. Check your signal. Nothing was created. Enter the sale on the device as usual.";
       syncCloverBtn();
     });
   });
