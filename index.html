@@ -849,6 +849,7 @@ footer { color: var(--muted); font-size: 0.8rem; }
 .rpt-range { display: flex; gap: 8px; margin-bottom: 12px; }
 .rpt-range label { flex: 1; display: block; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
 .rpt-range small { display: block; font-size: 0.6rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.rpt-range select { width: 100%; border: 0; background: transparent; color: var(--fg); font: 500 0.9rem var(--font-body); padding: 2px 0 0; min-height: 24px; }
 .rpt-range input { width: 100%; border: 0; background: transparent; color: var(--fg); font: 500 0.9rem var(--font-body); padding: 2px 0 0; min-height: 24px; }
 .rpt-big { background: var(--accent); color: var(--accent-fg); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; }
 .rpt-big small { display: block; font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
@@ -1206,7 +1207,7 @@ body.stock-on #panel-a { display: none; }
       </div>
       <div class="statrow">
         <span class="sheetstat" id="sheet-stat" role="status">Spreadsheet: not connected</span>
-        <span class="ver"><span id="app-ver">Version 5.0.16Stock</span></span>
+        <span class="ver"><span id="app-ver">Version 5.0.17Stock</span></span>
       </div>
     </div>
   </section>
@@ -1357,6 +1358,10 @@ body.stock-on #panel-a { display: none; }
     <div class="rpt-range">
       <label><small>From</small><input type="date" id="rpt-from"></label>
       <label><small>To</small><input type="date" id="rpt-to"></label>
+    </div>
+    <div class="rpt-range rpt-filt">
+      <label><small>Salesperson</small><select id="rpt-sp" aria-label="Salesperson"><option value="">All</option></select></label>
+      <label><small>Location</small><select id="rpt-loc" aria-label="Location"><option value="">All</option></select></label>
     </div>
     <div id="rpt-body"><p class="mhint">Loading...</p></div>
     <div class="rpt-btns" id="rpt-btns" hidden>
@@ -14450,7 +14455,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       .then(function (j) { if (!j || !j.ok) throw new Error((j && j.error) || "not accepted"); return j; });
   }
   /* ---------- Sales report (4.9.0): any date range, added up on the phone from the sheet ---------- */
-  var rptRange = "this", rptSeq = 0, rptPin = "", rptPinAt = 0, rptModel = null, rptRecs = [], rptOldScript = false;
+  var rptRange = "this", rptSeq = 0, rptPin = "", rptPinAt = 0, rptModel = null, rptRecs = [], rptOldScript = false, rptLast = null, rptSelSp = "", rptSelLoc = "";
   /* The code is checked by the sheet's script (REPORT_PIN in its settings). It is only kept in memory here, never saved, and is forgotten after 5 idle minutes. */
   function rptShowLock(msg, bad) {
     $("rpt-main").hidden = true; $("rpt-lock").hidden = false;
@@ -14509,17 +14514,39 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         : "Could not load the report (" + rptEsc(m.slice(0, 80)) + ").") + "</p>";
     });
   }
+  /* Salesperson and Location filters (5.0.17): the lists come from the sales in the chosen dates; picking one narrows every number below. */
+  function rptSpOf(r) { return String(r.sp || "").trim() || "No salesperson"; }
+  function rptLocOf(r) { return String(r.loc || "").trim() || "No location"; }
+  function rptFillFilters(all) {
+    function fill(id, getter, sel) {
+      var seen = {}, names = [];
+      all.forEach(function (r) { var k = getter(r); if (!seen[k]) { seen[k] = 1; names.push(k); } });
+      names.sort(function (x, y) { return x.toLowerCase() < y.toLowerCase() ? -1 : 1; });
+      if (sel && !seen[sel]) names.push(sel);
+      var el = $(id);
+      el.innerHTML = '<option value="">All</option>' + names.map(function (n) { return '<option value="' + rptEsc(n) + '">' + rptEsc(n) + "</option>"; }).join("");
+      el.value = sel || "";
+      return el.value;
+    }
+    rptSelSp = fill("rpt-sp", rptSpOf, rptSelSp);
+    rptSelLoc = fill("rpt-loc", rptLocOf, rptSelLoc);
+  }
+  function rptFilterText() { return [rptSelSp, rptSelLoc].filter(Boolean).join(" \u00b7 "); }
   function rptRender(j, a, b) {
-    var rs = (j.receipts || []).filter(function (r) { return r.sub > 0.005; });
+    rptLast = { j: j, a: a, b: b };
+    var all = (j.receipts || []).filter(function (r) { return r.sub > 0.005; });
+    rptFillFilters(all);
+    var rs = all.filter(function (r) { return (!rptSelSp || rptSpOf(r) === rptSelSp) && (!rptSelLoc || rptLocOf(r) === rptSelLoc); });
     rptRecs = rs; rptOldScript = !!(j.receipts && j.receipts.length && !("d" in j.receipts[0]));
     var ok = {}; rs.forEach(function (r) { ok[r.id] = 1; });
-    var net = 0, disc = 0, tax = 0, tot = 0, byDay = {}, byLoc = {}, byPay = {};
+    var net = 0, disc = 0, tax = 0, tot = 0, byDay = {}, byLoc = {}, byPay = {}, byPer = {};
     rs.forEach(function (r) {
       var n = r.sub - r.disc;
       net += n; disc += r.disc; tax += r.tax; tot += r.total;
       var dk = rptDay(new Date(r.t)); byDay[dk] = (byDay[dk] || 0) + n;
       var lk = r.loc || "No location"; byLoc[lk] = (byLoc[lk] || 0) + n;
       var pk = r.pay || "Unknown"; byPay[pk] = (byPay[pk] || 0) + n;
+      var sk = String(r.sp || "").trim() || "No salesperson"; byPer[sk] = (byPer[sk] || 0) + n;
     });
     /* Items: catalog items are grouped by name (colors together); anything typed in goes to Miscellaneous.
        Any gap between the item lines and the receipt totals is folded into Miscellaneous so the lists always add up to net sales. */
@@ -14557,21 +14584,22 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     }).join("") + '<div class="rpt-it misc"><span class="k">Miscellaneous (typed in)</span><span class="q">x' + miscQ + '</span><span class="v">' + rptMoney0(miscD) + "</span></div>" +
       miscList.map(function (e) { return '<div class="rpt-it misc-sub"><span class="k">' + rptEsc(e.n) + '</span><span class="q">' + (e.q ? "x" + e.q : "") + '</span><span class="v">' + rptMoney(e.d) + "</span></div>"; }).join("");
     var dayLab = {}; Object.keys(byDay).forEach(function (k) { dayLab[new Date(k + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })] = byDay[k]; });
-    rptModel = { a: a, b: b, n: rs.length, net: net, disc: disc, tax: tax, tot: tot, byDay: byDay, byLoc: byLoc, byPay: byPay, byCat: byCat,
+    rptModel = { a: a, b: b, filt: rptFilterText(), n: rs.length, net: net, disc: disc, tax: tax, tot: tot, byDay: byDay, byLoc: byLoc, byPay: byPay, byPer: byPer, byCat: byCat,
       top: top.map(function (k) { return [k, byItem[k].q, byItem[k].d]; }), miscQ: miscQ, miscD: miscD, miscList: miscList };
     var label = a.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + " to " + b.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     var avg = rs.length ? net / rs.length : 0;
     $("rpt-body").innerHTML = rs.length
-      ? '<div class="rpt-big"><small>Net sales (after discounts, before tax)</small><b>' + rptMoney(net) + '</b></div>' +
+      ? (rptFilterText() ? '<p class="rpt-note" style="margin:0 0 8px"><b>Showing:</b> ' + rptEsc(rptFilterText()) + "</p>" : "") + '<div class="rpt-big"><small>Net sales (after discounts, before tax)</small><b>' + rptMoney(net) + '</b></div>' +
         '<div class="rpt-g"><div><small>Sales</small><b>' + rs.length + '</b></div><div><small>Avg sale</small><b>' + rptMoney(avg) + '</b></div><div><small>Discounts</small><b>' + rptMoney(disc) + '</b></div></div>' +
         '<h4 class="rpt-h">By day</h4>' + rows(byDay, rptMoney0, "day") +
         '<h4 class="rpt-h">By location</h4>' + rows(byLoc, rptMoney0) +
         '<h4 class="rpt-h">By payment</h4>' + rows(byPay, rptMoney0) +
+        '<h4 class="rpt-h">By salesperson</h4>' + rows(byPer, rptMoney0) +
         '<h4 class="rpt-h">By category</h4>' + rows(byCat, rptMoney0) +
         '<h4 class="rpt-h">Top items</h4>' + itemRows +
         '<h4 class="rpt-h">Collected</h4><div class="rpt-g two"><div><small>Sales tax</small><b>' + rptMoney(tax) + '</b></div><div><small>Total collected</small><b>' + rptMoney(tot) + '</b></div></div>' +
         '<p class="rpt-note">Total collected includes tax, card surcharges and shipping. Items typed in by hand are grouped as Miscellaneous and listed under it.</p>'
-      : '<p class="mhint">No sales between ' + rptEsc(label) + ".</p>";
+      : '<p class="mhint">No sales between ' + rptEsc(label) + (rptFilterText() ? " for " + rptEsc(rptFilterText()) : "") + ".</p>";
     if (!rs.length) rptModel = null;
     $("rpt-btns").hidden = !rs.length;
   }
@@ -14587,6 +14615,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       var k = b.getAttribute("data-r");
       if (k === "custom") { rptRange = "custom"; Array.prototype.forEach.call(document.querySelectorAll(".rpt-chip"), function (x) { x.classList.toggle("on", x === b); }); try { $("rpt-from").focus(); } catch (e) {} }
       else rptSetRange(k);
+    });
+  });
+  ["rpt-sp", "rpt-loc"].forEach(function (id) {
+    $(id).addEventListener("change", function () {
+      if (id === "rpt-sp") rptSelSp = this.value; else rptSelLoc = this.value;
+      if (rptLast) rptRender(rptLast.j, rptLast.a, rptLast.b);
     });
   });
   ["rpt-from", "rpt-to"].forEach(function (id) {
@@ -14613,7 +14647,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         newPage();
         if (img) { var k = Math.min(120 / logo.w, 48 / logo.h), lw = logo.w * k, lh = logo.h * k; page.drawImage(img, { x: M, y: y - lh, width: lw, height: lh }); }
         y -= 14; text("Sales Report", M + (img ? 140 : 0), 22, bold, ACC);
-        y -= 20; text(fmtD(m.a) + (m.a.getTime() === m.b.getTime() ? "" : " to " + fmtD(m.b)), M + (img ? 140 : 0), 11, reg, MUTE);
+        y -= 20; text(fmtD(m.a) + (m.a.getTime() === m.b.getTime() ? "" : " to " + fmtD(m.b)) + (m.filt ? "   |   " + m.filt : ""), M + (img ? 140 : 0), 11, reg, MUTE);
         y -= 40;
         page.drawRectangle({ x: M, y: y - 52, width: W - 2 * M, height: 66, color: ACC });
         y -= 4; page.drawText("NET SALES (AFTER DISCOUNTS, BEFORE TAX)", { x: M + 14, y: y, size: 8.5, font: bold, color: P.rgb(1, 1, 1) });
@@ -14642,7 +14676,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             right(rptMoney(map[q]), W - M, 10, bold);
           });
         }
-        section("By day", m.byDay, "day"); section("By location", m.byLoc); section("By payment", m.byPay); section("By category", m.byCat);
+        section("By day", m.byDay, "day"); section("By location", m.byLoc); section("By payment", m.byPay); section("By salesperson", m.byPer || {}); section("By category", m.byCat);
         need(40); y -= 22; text("TOP ITEMS", M, 8.5, bold, MUTE); y -= 6;
         m.top.concat([["Miscellaneous (typed in)", m.miscQ, m.miscD]]).forEach(function (t) {
           need(18); y -= 15; text(t[0], M, 10); right("x" + t[1], W - M - 80, 10, reg); right(rptMoney(t[2]), W - M, 10, bold);
