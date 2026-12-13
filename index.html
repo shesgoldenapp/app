@@ -1009,6 +1009,11 @@ body.stock-on #panel-a { display: none; }
 #menu .taxbtns { margin: 0 0 2px; min-height: 0; }
 #menu .taxbtns .linkbtn { min-height: 26px; padding: 2px 0; }
 #menu #geo-msg { margin: -2px 0 6px; }
+#menu #geo-hint { margin: -2px 0 6px; }
+#menu .taxline { grid-column: 2; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; min-height: 40px; }
+#menu .mfield > .note, #menu .taxmanage, #menu .locnewtax { grid-column: 1 / -1; }
+#menu .locnewtax { display: grid; gap: 8px; margin-top: 8px; }
+#menu .taxmanage .trow { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
 /* ---- Save-time location / tax check (4.9.24) ---- */
 .cf-where { font: 700 1.05rem var(--font-body); color: var(--accent); margin: 8px 0 2px; }
 .gd-body { font-size: 1.02rem; line-height: 1.4; margin: 10px 0 2px; }
@@ -1207,7 +1212,7 @@ body.stock-on #panel-a { display: none; }
       </div>
       <div class="statrow">
         <span class="sheetstat" id="sheet-stat" role="status">Spreadsheet: not connected</span>
-        <span class="ver"><span id="app-ver">Version 5.0.17Stock</span></span>
+        <span class="ver"><span id="app-ver">Version 5.0.18Stock</span></span>
       </div>
     </div>
   </section>
@@ -1228,15 +1233,25 @@ body.stock-on #panel-a { display: none; }
         <div class="taxbtns"><button class="linkbtn" type="button" id="loc-rm" hidden>Remove this location</button></div>
       </div>
       <div class="georow" id="geo-row" hidden>
-        <button type="button" class="geobtn" id="geo-save">Save this spot</button>
+        <button type="button" class="geobtn" id="geo-save">Save GPS spot</button>
       </div>
+      <p class="note warn" id="geo-hint" hidden><span id="geo-hint-txt"></span> <button class="linkbtn" type="button" id="geo-snooze">Not now</button></p>
       <p class="note" id="geo-msg" hidden></p>
       <div id="loc-add" class="taxadd" hidden>
         <div class="mfield">
           <label for="loc-new-name">Location name</label>
           <div class="input"><input id="loc-new-name" type="text" autocomplete="off" maxlength="40" placeholder="Like the market, e.g. Clovis Farmers Market"></div>
         </div>
-        <div class="taxbtns"><button class="linkbtn" type="button" id="loc-cancel">Cancel</button><button class="linkbtn" type="button" id="loc-save">Save location</button></div>
+        <div class="mfield">
+          <label for="loc-new-tax">Sales tax</label>
+          <select id="loc-new-tax" class="taxsel" aria-label="Sales tax for the new location"></select>
+          <div id="loc-newtax-box" class="locnewtax" hidden>
+            <div class="input"><input id="loc-newtax-name" type="text" autocomplete="off" maxlength="30" placeholder="Tax name, e.g. Sonoma"></div>
+            <div class="input"><input id="loc-newtax-pct" inputmode="decimal" autocomplete="off" placeholder="Percent, e.g. 8.25"><span>%</span></div>
+          </div>
+          <p class="note">GPS is saved separately, when you're at the location.</p>
+        </div>
+        <div class="taxbtns"><button class="linkbtn" type="button" id="loc-cancel">Cancel</button><button class="linkbtn" type="button" id="loc-save">Add location</button></div>
         <p class="note warn" id="loc-msg" hidden></p>
       </div>
       <p class="note warn" id="loc-sync"></p>
@@ -1244,11 +1259,19 @@ body.stock-on #panel-a { display: none; }
         <label for="gps-on">Pick location from GPS</label>
         <input id="gps-on" class="mswitch" type="checkbox" role="switch" checked>
       </div>
-      <div class="mfield">
-        <label for="tax-sel">Sales tax</label>
-        <select id="tax-sel" class="taxsel" aria-label="Sales tax"></select>
+      <div class="mfield" id="tax-line-wrap">
+        <label>Sales tax</label>
+        <div class="taxline"><span id="tax-line"></span><button class="linkbtn" type="button" id="tax-change">Change</button></div>
+        <p class="note" id="tax-line-note"></p>
+        <div class="taxbtns"><button class="linkbtn" type="button" id="tax-manage-btn">Manage taxes</button></div>
+        <div class="taxmanage" id="tax-manage" hidden></div>
+        <p class="note warn" id="tax-manage-msg" hidden></p>
+      </div>
+      <div class="mfield" id="tax-field" hidden>
+        <label for="tax-sel">Tax for this location</label>
+        <select id="tax-sel" class="taxsel" aria-label="Sales tax for this location"></select>
         <input id="a-tax" type="hidden" value="0">
-        <div class="taxbtns"><button class="linkbtn" type="button" id="tax-rm" hidden>Remove this tax</button></div>
+        <div class="taxbtns"><button class="linkbtn" type="button" id="tax-change-cancel">Cancel</button></div>
       </div>
       <div id="tax-add" class="taxadd" hidden>
         <div class="mfield">
@@ -12003,17 +12026,17 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
   /* No location, no saving: the buttons stay locked until one is chosen */
   function lockSave(hasLoc, hasPay, hasItem) {
-    var ok = hasLoc && hasPay && hasItem;
+    var ok = hasLoc && hasPay && hasItem && !locTaxMissing();
     ["save-sale", "save-receipt", "send-clover"].forEach(function (id) {
       var b = $(id); if (!b) return;
       b.classList.toggle("locked", !ok);
       b.setAttribute("aria-disabled", ok ? "false" : "true");
     });
-    $("loc-lock").textContent = !hasLoc ? "Choose a location in settings to save this sale." : (!hasItem ? "Enter at least one price to save this sale." : "Choose a payment type to save this sale.");
+    $("loc-lock").textContent = !hasLoc ? "Choose a location in settings to save this sale." : (locTaxMissing() ? "Set a tax for this location in settings to save this sale." : (!hasItem ? "Enter at least one price to save this sale." : "Choose a payment type to save this sale."));
     $("loc-lock").hidden = ok;
   }
   /* A sale needs a location AND a payment type before it can be saved or sent (5.0.10) */
-  function needLoc() { return !$("a-loc").value.trim() || !payType() || !hasItems(); }
+  function needLoc() { return !$("a-loc").value.trim() || !payType() || !hasItems() || locTaxMissing(); }
   var saleId = null, cloverSent = null;   /* one id per sale; the Clover order made for this sale, if any */
   function calcA() {
     try { syncPayButtons(); } catch (e) {}
@@ -13363,13 +13386,39 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
   function geoKey(n) { return String(n || "").trim().toLowerCase(); }
   function geoMsg(t) { var m = $("geo-msg"); if (!m) return; m.textContent = t || ""; m.hidden = !t; }
+  function geoGet2(i) { var ts = geoTaxes(); return ts[i] || null; }
   function geoTaxes() { return (typeof taxes !== "undefined" && taxes) || []; }
+  function renderTaxUi() {   /* the tax line for the chosen location; the picker only shows while changing it */
+    var adding = $("loc-add") && !$("loc-add").hidden, wrap = $("tax-line-wrap"), fld = $("tax-field");
+    if (!wrap || !fld) return;
+    wrap.hidden = !!adding || taxChanging; fld.hidden = !!adding || !taxChanging;
+    if (adding) return;
+    var n = currentLoc(), ts = geoTaxes(), t = null, i, g = n ? geoGet(n) : null;
+    if (g && g.tax) for (i = 0; i < ts.length; i++) if (ts[i].name === g.tax) t = ts[i];
+    var chg = $("tax-change");
+    if (!n) { $("tax-line").textContent = "Choose a location first"; $("tax-line-note").textContent = "The tax comes from the location."; chg.hidden = true; }
+    else if (t) { $("tax-line").textContent = t.name + " (" + pctLabel(t.pct) + "%)"; $("tax-line-note").textContent = "Set for " + n + "."; chg.hidden = false; chg.textContent = "Change"; }
+    else { $("tax-line").textContent = "Not set"; $("tax-line-note").textContent = "No tax is set for " + n + ". Pick one before saving sales here."; chg.hidden = false; chg.textContent = "Pick tax"; }
+  }
+  function locTaxMissing() {
+    var n = currentLoc(); if (!n) return false;
+    var g = geoGet(n), ts = geoTaxes(), i;
+    if (!g.tax) return true;
+    for (i = 0; i < ts.length; i++) if (ts[i].name === g.tax) return false;
+    return true;
+  }
+  var SNOOZE_KEY = "sg-geo-snooze", gpsSnoozeFor = "";
+  function snoozeAt(n) { try { return Number((JSON.parse(localStorage.getItem(SNOOZE_KEY) || "{}"))[geoKey(n)]) || 0; } catch (e) { return 0; } }
+  function snoozeSet(n) { try { var o = JSON.parse(localStorage.getItem(SNOOZE_KEY) || "{}"); o[geoKey(n)] = Date.now(); localStorage.setItem(SNOOZE_KEY, JSON.stringify(o)); } catch (e) {} }
+  function snoozed(n) { return Date.now() - snoozeAt(n) < 20 * 3600 * 1000; }   /* "Not now" hides the reminder until about tomorrow */
   function renderGeoRow() {
     var row = $("geo-row"); if (!row) return;
-    var n = currentLoc(); row.hidden = !n;
-    if (!n) { geoMsg(""); return; }
+    var n = currentLoc(), addOpen = !!($("loc-add") && !$("loc-add").hidden); row.hidden = !n || addOpen;
+    try { renderTaxUi(); } catch (e) {}
+    if (!n) { geoMsg(""); var h0 = $("geo-hint"); if (h0) h0.hidden = true; return; }
     var g = geoGet(n);
-    var b = $("geo-save"); b.textContent = g.lat != null ? "Spot saved \u2713" : "Save this spot"; b.classList.toggle("on", g.lat != null);
+    var b = $("geo-save"); b.textContent = g.lat != null ? "GPS spot saved \u2713" : "I'm at " + n + " now: save GPS spot"; b.classList.toggle("on", g.lat != null);
+    var hint = $("geo-hint"); if (hint) { $("geo-hint-txt").textContent = "GPS not set for " + n + ". Do this only when you're standing there."; hint.hidden = g.lat != null || snoozed(n) || addOpen; }
   }
   function geoApplyTax(n) {
     var g = geoGet(n), ts = geoTaxes(), i;
@@ -13387,7 +13436,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     return true;
   }
   var gpsNoteTimer = 0, gpsLast = 0, geoAfterSync = false;
-  function gpsNote(html) {
+  function gpsNote(html, snoozeFor) {
+    gpsSnoozeFor = snoozeFor || "";
     $("gps-txt").innerHTML = html; $("gpsnote").hidden = false;
     clearTimeout(gpsNoteTimer); gpsNoteTimer = setTimeout(function () { $("gpsnote").hidden = true; }, 12000);
   }
@@ -13430,7 +13480,15 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (n && selectedLocIdx() < 0) { locs = cleanLocs(locs.concat([n])); saveLocs(); }
     renderLocSel();
   }
-  function chooseLoc(n) { $("a-loc").value = n || ""; rememberLoc(); updateCtx(); geoMsg(""); if (n) geoApplyTax(n); }
+  function chooseLoc(n, quiet) {
+    taxChanging = false;
+    $("a-loc").value = n || ""; rememberLoc(); updateCtx(); geoMsg(""); if (n) geoApplyTax(n);
+    try { renderTaxUi(); } catch (e) {}
+    if (n && !quiet && !(typeof stockMode !== "undefined" && stockMode) && geoGet(n).lat == null && !snoozed(n)) {
+      var nm = String(n).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      gpsNote("<b>GPS not set for " + nm + "</b><br>When you're there, open Settings and tap Save GPS spot. Close this to be reminded tomorrow.", n);
+    }
+  }
   function locSyncNote(t) { $("loc-sync").textContent = t; }
   var locSyncing = false;
   function syncLocs() {
@@ -13466,9 +13524,22 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   function showLocAdd(on) {
     $("loc-add").hidden = !on;
     $("loc-msg").hidden = true;
-    if (on) { $("loc-new-name").value = ""; $("loc-new-name").focus(); }
+    if (on) { geoMsg(""); try { renderGeoRow(); } catch (e) {} }
+    if (on) {
+      $("loc-new-name").value = "";
+      var ts = geoTaxes(), cur = (typeof currentTaxName === "function" ? currentTaxName() : ""), h = "", i, pick = -1;
+      for (i = 0; i < ts.length; i++) if (ts[i].name === cur) pick = i;
+      if (pick < 0 && ts.length) pick = 0;
+      for (i = 0; i < ts.length; i++) h += '<option value="' + i + '"' + (i === pick ? " selected" : "") + ">" + String(ts[i].name).replace(/&/g, "&amp;").replace(/</g, "&lt;") + " (" + pctLabel(ts[i].pct) + "%)" + (i === pick && ts[i].name === cur ? " - chosen now" : "") + "</option>";
+      h += '<option value="add"' + (pick < 0 ? " selected" : "") + ">+ Add new tax...</option>";
+      $("loc-new-tax").innerHTML = h;
+      $("loc-newtax-box").hidden = pick >= 0; $("loc-newtax-name").value = ""; $("loc-newtax-pct").value = "";
+      $("loc-new-name").focus();
+    }
     else renderLocSel();
+    try { renderTaxUi(); } catch (e) {}
   }
+  $("loc-new-tax").addEventListener("change", function () { $("loc-newtax-box").hidden = this.value !== "add"; if (this.value === "add") $("loc-newtax-name").focus(); });
   $("loc-sel").addEventListener("change", function () {
     var v = this.value;
     if (v === "add") { showLocAdd(true); return; }
@@ -13481,14 +13552,36 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (!name) { msg.textContent = "Type a name for this location."; msg.hidden = false; return; }
     var found = -1;
     locs.forEach(function (n, i) { if (n.toLowerCase() === name.toLowerCase()) found = i; });
-    var useName = found >= 0 ? locs[found] : name;
+    var useName = found >= 0 ? locs[found] : name, tt = null;
     if (found < 0) {
+      var tv = $("loc-new-tax").value;
+      if (tv === "add") {
+        var tn = $("loc-newtax-name").value.replace(/\s+/g, " ").trim().slice(0, 30), tp = num($("loc-newtax-pct").value);
+        if (!tn) { msg.textContent = "Type a name for the new tax."; msg.hidden = false; return; }
+        if (!isFinite(tp) || tp < 0 || tp > 30 || String($("loc-newtax-pct").value).trim() === "") { msg.textContent = "Type the percent, like 8.25."; msg.hidden = false; return; }
+        tt = addTaxEntry(tn, tp);
+      } else { tt = geoTaxes()[Number(tv)] || null; }
+      if (!tt) { msg.textContent = "Pick a tax for this location."; msg.hidden = false; return; }
       locs = cleanLocs(locs.concat([name])); saveLocs();
       var ops = readLocOps(); ops.push({ op: "add", name: name }); writeLocOps(ops);
     }
     $("loc-add").hidden = true;
-    chooseLoc(useName);
-    syncLocs();
+    if (tt) geoLocal(useName, { tax: tt.name });
+    chooseLoc(useName, true);
+    if (tt) applyTax(tt);
+    renderTaxSel(); renderGeoRow();
+    syncTaxes(); syncLocs();
+    /* Link the tax to the new location once the location (and any new tax) has reached the sheet */
+    if (tt) {
+      var tries = 0;
+      (function later() {
+        if ((readLocOps().length || readTaxOps().length) && tries++ < 20) { setTimeout(later, 1000); return; }
+        geoPush(useName, { tax: tt.name }).then(function (sh) {
+          renderGeoRow();
+          geoMsg(useName + " will use " + tt.name + " (" + pctLabel(tt.pct) + "%)." + (sh ? "" : " Saved on this phone only."));
+        });
+      })();
+    }
   });
   $("loc-rm").addEventListener("click", function () {
     var i = selectedLocIdx();
@@ -14144,6 +14237,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     function setRate() { return num($("a-tax").value); }
     function noTaxPay() { return !!(NO_TAX && NO_TAX[$("a-pay").value]); }
     function mark(k) { try { localStorage.setItem(k, JSON.stringify({ loc: currentLoc().toLowerCase(), pct: setRate(), t: Date.now() })); } catch (e) {} }
+    function confToday() { var r = rec(CONF_KEY); if (!r) return false; var a = new Date(r.t), b = new Date(); return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
     function fresh(k, ms) { var r = rec(k); return !!r && r.loc === currentLoc().toLowerCase() && r.pct === setRate() && Date.now() - r.t < ms; }
     function esc(x) { return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
     function close() { if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap); wrap = null; document.body.classList.remove("cf-open"); }
@@ -14159,7 +14253,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       });
     }
     function problem() {
-      var cur = currentLoc(), pct = setRate(), g = geoGet(cur), keep = fresh(KEEP_KEY, KEEP_MS);
+      var cur = currentLoc(), g = geoGet(cur), keep;
+      /* A sale always uses its location's tax: if the sale's rate has drifted from it, quietly put it back */
+      if (g.tax) { var lt = taxByName(g.tax); if (lt && Math.abs(lt.pct - setRate()) > 0.0001) applyTax(lt); }
+      keep = fresh(KEEP_KEY, KEEP_MS);
       return where().then(function (pos) {
         if (!keep) {
           if (pos) {
@@ -14168,15 +14265,15 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             if (best && bd <= 250 && best.toLowerCase() !== cur.toLowerCase()) return { kind: "switch", to: best };
             if (g.lat != null && dCur !== null && dCur > 250 && !(best && bd <= 250)) return { kind: "far", dist: dCur };
           }
-          if (g.tax && !noTaxPay()) { var t = taxByName(g.tax); if (t && Math.abs(t.pct - pct) > 0.0001) return { kind: "tax", t: t }; }
         }
+        if (!confToday()) return { kind: "today" };   /* the first sale of each day always asks where you are, even inside the 4 hour quiet period */
         if (!fresh(CONF_KEY, CONF_MS)) return { kind: "confirm" };
         return null;
       });
     }
     function show(pr, btn) {
       close();
-      var cur = currentLoc(), pct = setRate(), pl = pctText(pct), taxTxt = noTaxPay() ? "No sales tax on " + payLabel() : "Tax " + pl;
+      var cur = currentLoc(), pct = setRate(), pl = pctText(pct), tnm = geoGet(cur).tax, taxTxt = noTaxPay() ? "No sales tax on " + payLabel() : (tnm ? tnm + " " + pl : "Tax " + pl);
       wrap = document.createElement("div"); wrap.className = "cf-wrap"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
       var card = document.createElement("div"); card.className = "cf-card";
       var h = document.createElement("div"); h.className = "cf-h";
@@ -14197,11 +14294,20 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         body.innerHTML = "You are about <b>" + miles(pr.dist) + "</b> from the saved spot for <b>" + esc(cur) + "</b>.<div class=\"gd-big\">" + esc(cur) + " · " + taxTxt + "</div>";
         b("Change location", "", change);
         b("Keep " + cur + " and continue", "alt", function () { go(true); });
-      } else if (pr.kind === "tax") {
-        h.textContent = "Check the sales tax";
-        body.innerHTML = "<b>" + esc(cur) + "</b> is set up with <b>" + pctText(pr.t.pct) + "</b> tax, but this sale uses <b>" + pl + "</b>.";
-        b("Use " + pctText(pr.t.pct) + " and continue", "", function () { applyTax(pr.t); again(); });
-        b("Keep " + pl + " and continue", "alt", function () { go(true); });
+      } else if (pr.kind === "today") {
+        h.textContent = "Where are you today?";
+        body.innerHTML = "Tap the location you are selling at.";
+        var lst = document.createElement("div"); lst.className = "gd-list"; lst.style.cssText = "display:grid;gap:8px;max-height:46vh;overflow:auto;margin-top:10px";
+        locs.forEach(function (l) {
+          var q = geoGet(l), tn = q.tax ? " · " + q.tax : "";
+          var x = document.createElement("button"); x.type = "button"; x.className = "savebtn alt"; x.textContent = l + tn;
+          x.addEventListener("click", function () { chooseLoc(l, true); go(false); });
+          lst.appendChild(x);
+        });
+        body.appendChild(lst);
+        var nl = document.createElement("button"); nl.type = "button"; nl.className = "linkbtn"; nl.textContent = "My location isn't listed"; nl.style.cssText = "margin-top:6px";
+        nl.addEventListener("click", function () { close(); try { $("menu-btn").click(); setTimeout(function () { var sel = $("loc-sel"); sel.value = "add"; sel.dispatchEvent(new Event("change")); }, 60); } catch (e) {} });
+        body.appendChild(nl);
       } else {
         h.textContent = "Is this right?";
         body.innerHTML = "You are about to sell at:<div class=\"gd-big\">" + esc(cur) + " · " + taxTxt + "</div>";
@@ -14386,14 +14492,15 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var n = currentLoc(); if (!n) return;
     if (!navigator.geolocation) { geoMsg("This phone's browser can't share its location."); return; }
     var had = geoGet(n).lat != null;
-    if (!confirm(had ? "Replace the saved spot for " + n + " with where you are right now? Every phone will use the new spot."
-                     : "Save where you are right now as the spot for " + n + "? Only do this if you are at " + n + ".")) return;
     geoMsg("Finding your spot...");
     navigator.geolocation.getCurrentPosition(function (p) {
-      var ft = Math.round(p.coords.accuracy * 3.28);
+      var acc = p.coords.accuracy, ft = Math.round(acc * 3.28), mi = acc / 1609.34;
+      var accTxt = acc > 500 ? "GPS accuracy: about " + (mi >= 0.2 ? (mi < 10 ? mi.toFixed(1) : Math.round(mi)) + " miles" : ft + " ft") + ". That is too rough. Turn on Precise Location for this app, then try again." : "GPS accuracy: about " + ft + " ft";
+      var q = (had ? "Replace the saved GPS spot for " + n + " with where you are right now? Every phone will use the new spot." : "Are you at " + n + " right now? Your phone's GPS position will be saved as its spot, and every phone will use it. Don't do this from home or the night before.") + "\n\n" + accTxt;
+      if (!confirm(q)) { geoMsg(""); return; }
       geoPush(n, { lat: p.coords.latitude, lng: p.coords.longitude }).then(function (shared) {
         renderGeoRow();
-        geoMsg("Saved for " + n + " (within about " + ft + " ft)." + (shared ? "" : " Saved on this phone only. The sheet could not be reached or the script is not updated."));
+        geoMsg("GPS spot saved for " + n + " (within about " + ft + " ft)." + (shared ? "" : " Saved on this phone only. The sheet could not be reached or the script is not updated."));
       });
     }, function (err) {
       geoMsg(err && err.code === 1 ? "Location is blocked. Allow location for this app in your phone's settings, then try again." : "Couldn't get your location. Try again outdoors or near a window.");
@@ -14402,7 +14509,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   (function () {
     var sw = $("gps-on"); try { sw.checked = localStorage.getItem(GPS_ON_KEY) !== "0"; } catch (e) {}
     sw.addEventListener("change", function () { try { localStorage.setItem(GPS_ON_KEY, sw.checked ? "1" : "0"); } catch (e) {} if (sw.checked) geoAuto(); });
-    $("gps-x").addEventListener("click", function () { $("gpsnote").hidden = true; });
+    $("gps-x").addEventListener("click", function () { $("gpsnote").hidden = true; if (gpsSnoozeFor) { snoozeSet(gpsSnoozeFor); gpsSnoozeFor = ""; try { renderGeoRow(); } catch (e) {} } });
+    $("geo-snooze").addEventListener("click", function () { var n = currentLoc(); if (n) { snoozeSet(n); renderGeoRow(); } });
     document.addEventListener("visibilitychange", function () { if (!document.hidden && Date.now() - gpsLast > 60000) { gpsLast = Date.now(); geoAuto(); } });
     setTimeout(function () { gpsLast = Date.now(); geoAuto(); }, 900);
   })();
@@ -14433,11 +14541,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   function renderTaxSel() {
     var sel = $("tax-sel"), idx = selectedTaxIdx(), h = "", i;
     for (i = 0; i < taxes.length; i++) h += '<option value="' + i + '">' + taxes[i].name.replace(/&/g, "&amp;").replace(/</g, "&lt;") + " (" + pctLabel(taxes[i].pct) + "%)</option>";
-    if (idx < 0) h = '<option value="c">Other (' + pctLabel(num($("a-tax").value) || 0) + "%)</option>" + h;
+    if (idx < 0) h = '<option value="c">Choose a tax...</option>' + h;
     h += '<option value="add">+ Add new tax...</option>';
     sel.innerHTML = h;
     sel.value = idx >= 0 ? String(idx) : "c";
-    $("tax-rm").hidden = idx < 0;
     try { renderGeoRow(); } catch (e) {}
   }
   function applyTax(t) {
@@ -14832,52 +14939,95 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     if (on) { $("tax-new-name").value = ""; $("tax-new-pct").value = ""; $("tax-new-name").focus(); }
     else renderTaxSel();
   }
+  var taxChanging = false;
+  function locsUsingTax(name) { return locs.filter(function (l) { return geoGet(l).tax === name; }); }
+  function linkTaxToLoc(t) {   /* make this tax the location's tax on every phone; Cancel changes nothing */
+    var n = currentLoc(); if (!n) return;
+    var cur = geoGet(n).tax;
+    if (cur === t.name) { taxChanging = false; renderTaxUi(); return; }
+    var label = t.name + " (" + pctLabel(t.pct) + "%)";
+    if (!confirm(cur ? n + " uses the " + cur + " tax. Change it to " + label + " for every phone?" : "Use " + label + " as the sales tax for " + n + "? Every phone will use it there.")) {
+      geoApplyTax(n); renderTaxSel(); return;
+    }
+    applyTax(t);
+    geoLocal(n, { tax: t.name });
+    taxChanging = false; renderGeoRow(); renderTaxUi();
+    geoPush(n, { tax: t.name }).then(function (shared) {
+      renderGeoRow();
+      geoMsg(shared ? n + " will use " + label + "." : "Saved on this phone only. The sheet could not be reached or the script is not updated.");
+    });
+  }
   $("tax-sel").addEventListener("change", function () {
     var v = this.value;
     if (v === "add") { showTaxAdd(true); return; }
     $("tax-add").hidden = true;
     if (v === "c") return;
-    var t = taxes[Number(v)]; applyTax(t);
-    /* Offer to make this the tax for the selected location, so every phone uses it there from now on */
+    linkTaxToLoc(taxes[Number(v)]);
+  });
+  $("tax-change").addEventListener("click", function () {
     var n = currentLoc(); if (!n) return;
-    var cur = geoGet(n).tax; if (cur === t.name) return;
-    var label = t.name + " (" + pctLabel(t.pct) + "%)";
-    if (!confirm(cur ? n + " is set to the " + cur + " tax. Change it to " + label + " for every phone?" : "Always use " + label + " for " + n + "? Every phone will use it there.\n\nCancel = this sale only.")) return;
-    geoPush(n, { tax: t.name }).then(function (shared) {
-      renderGeoRow();
-      geoMsg(shared ? n + " will use " + label + "." : "Saved on this phone only. The sheet could not be reached or the script is not updated.");
-    });
+    taxChanging = true; geoApplyTax(n); renderTaxSel(); renderTaxUi();
+  });
+  $("tax-change-cancel").addEventListener("click", function () {
+    var n = currentLoc(); taxChanging = false; $("tax-add").hidden = true;
+    if (n) geoApplyTax(n);
+    renderTaxSel(); renderTaxUi();
+  });
+  function esc2(x) { return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function renderTaxManage() {
+    var h = "", i, ts = geoTaxes();
+    for (i = 0; i < ts.length; i++) h += '<div class="trow"><span>' + esc2(ts[i].name) + " (" + pctLabel(ts[i].pct) + '%)</span><button class="linkbtn" type="button" data-i="' + i + '">Remove</button></div>';
+    $("tax-manage").innerHTML = h || '<p class="note">No taxes yet.</p>';
+  }
+  $("tax-manage-btn").addEventListener("click", function () {
+    var box = $("tax-manage"), on = box.hidden;
+    $("tax-manage-msg").hidden = true;
+    if (on) renderTaxManage();
+    box.hidden = !on;
+    this.textContent = on ? "Done managing taxes" : "Manage taxes";
+  });
+  $("tax-manage").addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("button[data-i]") : null; if (!b) return;
+    var i = Number(b.getAttribute("data-i")), t = taxes[i], m = $("tax-manage-msg"); if (!t) return;
+    var users = locsUsingTax(t.name);
+    if (users.length) { m.textContent = t.name + " is used by " + users.join(", ") + ". Change the tax for those locations first."; m.hidden = false; return; }
+    m.hidden = true;
+    if (!confirm("Remove " + t.name + " from the list on every phone? Clover keeps its copy.")) return;
+    var ops = readTaxOps(); ops.push({ op: "remove", name: t.name }); writeTaxOps(ops);
+    taxes.splice(i, 1); saveTaxes(); renderTaxSel(); renderTaxManage(); syncTaxes();
   });
   $("tax-cancel").addEventListener("click", function () { showTaxAdd(false); });
-  $("tax-save").addEventListener("click", function () {
-    var name = $("tax-new-name").value.replace(/\s+/g, " ").trim().slice(0, 30), pct = num($("tax-new-pct").value), msg = $("tax-msg");
-    if (!name) { msg.textContent = "Type a name for this tax."; msg.hidden = false; return; }
-    if (!isFinite(pct) || pct < 0 || pct > 30) { msg.textContent = "Type the percent, like 8.35."; msg.hidden = false; return; }
+  function addTaxEntry(name, pct) {   /* add a tax to the phone's list and queue it for the sheet; returns the tax */
     pct = Math.round(pct * 1000) / 1000;
     var found = -1;
     taxes.forEach(function (t, i) { if (t.name.toLowerCase() === name.toLowerCase()) found = i; });
     if (found >= 0) taxes[found] = { name: taxes[found].name, pct: pct }; else taxes.push({ name: name, pct: pct });
     saveTaxes();
-    var ops = readTaxOps(); ops.push({ op: "add", name: found >= 0 ? taxes[found].name : name, pct: pct }); writeTaxOps(ops);
+    var tn = found >= 0 ? taxes[found].name : name;
+    var ops = readTaxOps(); ops.push({ op: "add", name: tn, pct: pct }); writeTaxOps(ops);
+    return found >= 0 ? taxes[found] : taxes[taxes.length - 1];
+  }
+  $("tax-save").addEventListener("click", function () {
+    var name = $("tax-new-name").value.replace(/\s+/g, " ").trim().slice(0, 30), pct = num($("tax-new-pct").value), msg = $("tax-msg");
+    if (!name) { msg.textContent = "Type a name for this tax."; msg.hidden = false; return; }
+    if (!isFinite(pct) || pct < 0 || pct > 30) { msg.textContent = "Type the percent, like 8.35."; msg.hidden = false; return; }
+    var nt = addTaxEntry(name, pct);
     $("tax-add").hidden = true;
-    applyTax(taxes[found >= 0 ? found : taxes.length - 1]);
+    applyTax(nt);
     syncTaxes();
-  });
-  $("tax-rm").addEventListener("click", function () {
-    var i = selectedTaxIdx();
-    if (i < 0) return;
-    if (!confirm("Remove " + taxes[i].name + " from the list on every phone? Clover keeps its copy.")) return;
-    var ops = readTaxOps(); ops.push({ op: "remove", name: taxes[i].name }); writeTaxOps(ops);
-    taxes.splice(i, 1);
-    saveTaxes();
-    renderTaxSel();
-    syncTaxes();
+    if (taxChanging && currentLoc()) linkTaxToLoc(nt);
   });
   renderTaxSel();
   $("menu-btn").addEventListener("click", syncTaxes);
   window.addEventListener("online", syncTaxes);
   syncTaxes();
   syncLocs();
+  var lastResumeSync = Date.now();
+  document.addEventListener("visibilitychange", function () {   /* an iPhone app that stays open never relaunches, so refresh taxes and locations when it comes back to the front */
+    if (document.hidden || Date.now() - lastResumeSync < 60000) return;
+    lastResumeSync = Date.now();
+    try { syncTaxes(); syncLocs(); } catch (e) {}
+  });
   var BOGO_KEY = "discount-bogo-pct";
   function updateBogoTitle() {
     $("bogo-btn").title = "Buy one, get one " + pctText(BOGO_PCT) + " off the cheapest";
